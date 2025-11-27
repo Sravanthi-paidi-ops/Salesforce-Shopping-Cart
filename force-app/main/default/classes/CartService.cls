@@ -142,14 +142,26 @@ public with sharing class CartService {
             SELECT Id, Product2Id, UnitPrice
             FROM PricebookEntry
             WHERE Pricebook2Id = :stdPb.Id
-              AND Product2Id   IN :productIds
-              AND IsActive     = true
+              AND Product2Id IN :productIds
+              AND IsActive = true
         ]) {
             pbeMap.put(pbe.Product2Id, pbe);
         }
 
-        List<OpportunityLineItem> insertList = new List<OpportunityLineItem>();
+        // Get existing cart line items to MERGE quantities
+        Map<Id, OpportunityLineItem> existingMap = new Map<Id, OpportunityLineItem>();
+        for (OpportunityLineItem oli : [
+            SELECT Id, PricebookEntry.Product2Id, Quantity
+            FROM OpportunityLineItem
+            WHERE OpportunityId = :cart.Id
+        ]) {
+            existingMap.put(oli.PricebookEntry.Product2Id, oli);
+        }
 
+        List<OpportunityLineItem> insertList = new List<OpportunityLineItem>();
+        List<OpportunityLineItem> updateList = new List<OpportunityLineItem>();
+
+        // Process selected products
         for (SelectedProduct sp : selectedProducts) {
             if (sp == null || sp.productId == null || sp.quantity == null || sp.quantity <= 0)
                 continue;
@@ -158,17 +170,27 @@ public with sharing class CartService {
             if (pbe == null)
                 continue;
 
-            insertList.add(new OpportunityLineItem(
-                OpportunityId    = cart.Id,
-                PricebookEntryId = pbe.Id,
-                Quantity         = sp.quantity,
-                UnitPrice        = pbe.UnitPrice
-            ));
+            // If item already exists → update quantity
+            if (existingMap.containsKey(sp.productId)) {
+                OpportunityLineItem existing = existingMap.get(sp.productId);
+                existing.UnitPrice = pbe.UnitPrice;
+                existing.Quantity = existing.Quantity + sp.quantity;
+                updateList.add(existing);
+            }
+
+            else {
+                // New product → insert new line
+                insertList.add(new OpportunityLineItem(
+                    OpportunityId = cart.Id,
+                    PricebookEntryId = pbe.Id,
+                    Quantity = sp.quantity,
+                    UnitPrice = pbe.UnitPrice
+                ));
+            }
         }
 
-        if (!insertList.isEmpty()) {
-            insert insertList;
-        }
+        if (!insertList.isEmpty()) insert insertList;
+        if (!updateList.isEmpty()) update updateList;
 
         return getCartForAccount(accountId);
     }
@@ -184,7 +206,7 @@ public with sharing class CartService {
                     FROM OpportunityLineItems)
             FROM Opportunity
             WHERE AccountId = :accountId
-              AND IsClosed   = false
+              AND IsClosed = false
               AND Cart_Status__c = 'Open Cart'
             LIMIT 1
         ];
@@ -201,11 +223,11 @@ public with sharing class CartService {
 
         for (OpportunityLineItem oli : cart.OpportunityLineItems) {
             CartItemWrapper ci = new CartItemWrapper();
-            ci.lineItemId  = oli.Id;
+            ci.lineItemId = oli.Id;
             ci.productName = oli.Product2 != null ? oli.Product2.Name : '';
-            ci.unitPrice   = oli.UnitPrice;
-            ci.quantity    = oli.Quantity;
-            ci.lineTotal   = oli.TotalPrice;
+            ci.unitPrice = oli.UnitPrice;
+            ci.quantity = oli.Quantity;
+            ci.lineTotal = oli.TotalPrice;
             total += oli.TotalPrice;
             wrapper.items.add(ci);
         }
@@ -223,6 +245,27 @@ public with sharing class CartService {
         return getCartForAccount(accountId);
     }
 
+    // UPDATE QUANTITY ON CART ITEM
+    @AuraEnabled
+    public static CartWrapper updateCartQuantity(Id lineItemId, Decimal quantity) {
+
+        if (lineItemId == null || quantity == null || quantity <= 0) {
+            throw new AuraHandledException('Invalid quantity.');
+        }
+
+        OpportunityLineItem oli = [
+            SELECT Id, Quantity, UnitPrice, Opportunity.AccountId
+            FROM OpportunityLineItem
+            WHERE Id = :lineItemId
+            LIMIT 1
+        ];
+
+        oli.Quantity = quantity;
+        update oli;
+
+        return getCartForAccount(oli.Opportunity.AccountId);
+    }
+
     // SUBMIT ORDER
     @AuraEnabled
     public static CartWrapper submitOrder(Id opportunityId, Id accountId) {
@@ -235,7 +278,7 @@ public with sharing class CartService {
             LIMIT 1
         ];
 
-        opp.StageName      = 'Closed Won';
+        opp.StageName = 'Closed Won';
         opp.Cart_Status__c = 'Submitted';
         update opp;
 

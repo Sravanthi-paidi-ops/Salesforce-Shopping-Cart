@@ -9,28 +9,23 @@ export default class ProductSelector extends LightningElement {
 
     @api recordId;
 
-    @track data = [];
-    @track draftValues = [];
+    data = [];
+    draftValues = [];
     selectedRows = [];
 
     subscription = null; 
 
     columns = [
         { label: 'Product Name', fieldName: 'name', type: 'text' },
-        { label: 'Price', fieldName: 'unitPrice', type: 'currency' },
-        {
-            label: 'Qty',
-            fieldName: 'quantity',
-            type: 'number',
-            editable: true,
-            cellAttributes: { alignment: 'center' }
-        }
+        { label: 'Price', fieldName: 'unitPrice', type: 'currency', cellAttributes: { alignment: 'center' } },
+        { label: 'Qty', fieldName: 'quantity',type: 'number', editable: true, cellAttributes: { alignment: 'center' } }
+
     ];
 
     @wire(MessageContext)
     messageContext;
 
-    //Listen for order submission
+    // Listen for order submission
     connectedCallback() {
         if (!this.subscription) {
             this.subscription = subscribe(
@@ -41,7 +36,7 @@ export default class ProductSelector extends LightningElement {
         }
     }
 
-    //Reset after submission
+    // Reset after submission
     handleCartMessage(message) {
         if (message.status === 'submitted') {
 
@@ -70,9 +65,13 @@ export default class ProductSelector extends LightningElement {
                 unitPrice: item.unitPrice,
                 quantity: 1
             }));
-
-        } else if (error) {
-            console.error(error);
+        } 
+        else if (error) {
+            this.showToast(
+                'Error loading products',
+                error.body ? error.body.message : 'Unknown error occurred',
+                'error'
+            );
         }
     }
 
@@ -153,4 +152,9 @@ export default class ProductSelector extends LightningElement {
     showToast(title, message, variant) {
         this.dispatchEvent(new ShowToastEvent({ title, message, variant }));
     }
+
+    get isButtonDisabled() {
+        return this.selectedRows.length === 0;
+    }
+
 }

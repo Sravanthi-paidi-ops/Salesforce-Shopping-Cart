@@ -2,6 +2,7 @@ import { LightningElement, api, wire, track } from 'lwc';
 import getCartForAccount from '@salesforce/apex/CartService.getCartForAccount';
 import removeLineItem from '@salesforce/apex/CartService.removeLineItem';
 import submitOrder from '@salesforce/apex/CartService.submitOrder';
+import updateCartQuantity from '@salesforce/apex/CartService.updateCartQuantity';
 
 import CART_MESSAGE from '@salesforce/messageChannel/CartMessageChannel__c';
 import { subscribe, publish, MessageContext } from 'lightning/messageService';
@@ -59,7 +60,7 @@ export default class ShoppingCart extends LightningElement {
         }
 
         refreshApex(this.cartResult).catch(error => {
-            console.error('Refresh error:', JSON.stringify(error));
+            this.showToast('Error', 'Failed to refresh cart. Please try again.', 'error');
         });
     }
 
@@ -79,6 +80,32 @@ export default class ShoppingCart extends LightningElement {
             .catch(error => {
                 this.showToast('Error', error.body?.message || 'Unknown error', 'error');
             });
+    }
+    
+    // Handle Quantity Change
+    handleQtyChange(event) {
+    const lineItemId = event.target.dataset.id;
+    const newQty = Number(event.target.value);
+
+    if (newQty <= 0 || isNaN(newQty)) {
+        this.showToast('Invalid Quantity', 'Quantity must be greater than 0', 'error');
+        return;
+    }
+
+    updateCartQuantity({ lineItemId: lineItemId, quantity: newQty })
+        .then(result => {
+            this.cart = result;
+            this.items = result ? result.items : [];
+
+            this.showToast('Updated', 'Quantity updated successfully', 'success');
+        })
+        .catch(error => {
+            this.showToast(
+                'Error', 
+                error.body?.message || 'Failed to update quantity', 
+                'error'
+            );
+        });
     }
 
     // Submit order
